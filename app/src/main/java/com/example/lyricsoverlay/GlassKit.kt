@@ -87,6 +87,20 @@ object GlassKit {
 
     fun glassPanel(c: Context, dark: Boolean, radiusDp: Int, insetDp: Int, child: View): FrameLayout =
         card(c, dark, radiusDp, insetDp, child)
+
+    // Apple toneMatrix (optics/color.ts): rows of (r, g, b, bias).
+    fun toneMatrix(white: Float, black: Float, saturation: Float, veil: Float): FloatArray {
+        val lw = floatArrayOf(0.2126f, 0.7152f, 0.0722f)
+        val keep = 1f - veil
+        val m = FloatArray(12)
+        for (row in 0 until 3) {
+            for (col in 0 until 3) {
+                m[row * 4 + col] = keep * (lw[col] * (white - black - saturation) + if (row == col) saturation else 0f)
+            }
+            m[row * 4 + 3] = keep * black + veil
+        }
+        return m
+    }
 }
 
 class LiquidGlassView(c: Context) : LinearLayout(c) {
@@ -159,9 +173,47 @@ class LiquidGlassView(c: Context) : LinearLayout(c) {
     private fun drawAgs(canvas: Canvas, w: Float, h: Float, r: Float) {
         val s = ags ?: return
         try {
+            val dens = resources.displayMetrics.density
+            val pixel = 1f / dens
+            val wCss = w / dens
+            val hCss = h / dens
+            val side = min(wCss, hCss)
+            val large = ((side - 64f) / 96f).coerceIn(0f, 1f)
+            val dk = dark
             s.setFloatUniform("uSize", w, h)
-            s.setFloatUniform("uRadius", r)
+            s.setFloatUniform("uRadius", r / dens)
+            s.setFloatUniform("uPixel", pixel)
             s.setFloatUniform("uPress", pressAmount.coerceIn(0f, 1.2f))
+            // Apple regular-material recipe (optics/recipe.ts), side in dp.
+            s.setFloatUniform("uInnerAmount", -min(side / 2f, 60f))
+            s.setFloatUniform("uInnerHeight", min(side / 4f, 20f))
+            s.setFloatUniform("uOuterAmount", maxOf(16f, side / 4f))
+            s.setFloatUniform("uOuterHeight", maxOf(16f, side / 5f))
+            s.setFloatUniform("uOuterOpacity", 0.6f)
+            s.setFloatUniform("uMaxLuma", if (dk) maxOf(0.35f, 0.6f * (1f - large)) else 0.94f)
+            val face = toneMatrix(
+                if (dk) 1.125f else 1.03f,
+                if (dk) 0.125f else 0.4f,
+                if (dk) 1.3f else 1.2f,
+                if (dk) 0f else 0.2f
+            )
+            s.setFloatUniform("uFace0", face[0], face[1], face[2], face[3])
+            s.setFloatUniform("uFace1", face[4], face[5], face[6], face[7])
+            s.setFloatUniform("uFace2", face[8], face[9], face[10], face[11])
+            val small = pixel < 0.5f
+            val rimH = if (small) 1.6f * pixel else pixel
+            s.setFloatUniform("uRimAmount", 0.4f)
+            s.setFloatUniform("uRimHeight", rimH)
+            s.setFloatUniform("uRimOffset", -rimH)
+            s.setFloatUniform("uRimBias", if (small) -0.3f else -0.25f)
+            val rimSpread = if (dk) 5f * Math.PI.toFloat() / 12f else 106f * Math.PI.toFloat() / 180f
+            s.setFloatUniform("uRimSpread", rimSpread)
+            val hs = (80f * Math.PI.toFloat() / 180f) + (Math.PI.toFloat() / 2f - 80f * Math.PI.toFloat() / 180f) * ((side - 96f) / 96f).coerceIn(0f, 1f)
+            s.setFloatUniform("uHighlight", 1f)
+            s.setFloatUniform("uHighlightSpread", hs)
+            s.setFloatUniform("uHighlightSaturation", 1.1765f)
+            s.setFloatUniform("uHighlightGain", 0.9118f)
+            s.setFloatUniform("uHighlightLift", 0.1471f)
             // Only sample the page's velvet backdrop when it is in this window.
             var ox = 0f; var oy = 0f; var sw = 1f; var sh = 1f; var velvet = 0f
             val host = GlassKit.velvetHost

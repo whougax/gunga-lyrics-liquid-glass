@@ -1,17 +1,16 @@
 package com.example.lyricsoverlay
 
 // AGSL (SkSL) source for the Android 13+ RuntimeShader glass path.
-// Clear liquid glass, shaped like a water droplet:
-//  - the middle of the glass is fully transparent, so the real background
-//    behind it shows through untouched;
-//  - near the rim the background bends (refraction) with a soft lens falloff;
-//  - the lit top-left edge carries a reflection and a bright glint;
-//  - the opposite edge has an inner shadow and a cool dispersion fringe,
-//    which gives the glass 3D depth.
-// The velvet backdrop is sampled only when the glass sits over the app's
-// velvet background (uVelvet = 1), and it is sampled at the glass position
-// with the same clock, so it matches the page background exactly instead of
-// playing its own copy inside the glass.
+// Port of Apple's Liquid Glass glassBackground filter (glass.frag + optics/recipe.ts
+// from the liquid-glass source), adapted so the backdrop is the app's own procedural
+// velvet evaluated at the refracted coordinates:
+//  - inside the glass the page is bent in from the edge (inner bend) and the rim
+//    pulls the page outwards (outer bend), so the background visibly warps around
+//    the shape like a real lens;
+//  - the face is toned with the recipe's luma/saturation matrix (smoked dark glass
+//    on dark pages, lighter glass on light pages);
+//  - a hairline rim and top/bottom highlight lobes add the wet specular edge;
+//  - only on Android 13+ FULL tier. Other tiers use the Canvas GlassPainter.
 object GlassShaderSource {
     private const val VELVET_FUNCS = """
 float vhash(vec2 p) {
@@ -80,105 +79,180 @@ vec3 velvetColor(vec2 uv, vec2 res, float ph, vec3 colA, vec3 colB) {
 """
 
     val GLASS: String = """
-uniform float2 uSize;
-uniform float2 uOffset;
-uniform float2 uScreen;
-uniform float uRadius;
-uniform float uPress;
-uniform float uPhase;
+uniform float2 uSize;      // view size, device pixels
+uniform float2 uOffset;    // view top-left in the velvet host, device pixels
+uniform float2 uScreen;    // velvet host size, device pixels
 uniform float3 uColA;
 uniform float3 uColB;
+uniform float uPhase;
 uniform float uVelvet;
+uniform float uPixel;      // CSS px (dp) per device pixel
+uniform float uRadius;     // corner radius, dp
+uniform float uPress;
+// Apple Liquid Glass recipe inputs (regular material, see optics/recipe.ts).
+uniform float uInnerAmount;
+uniform float uInnerHeight;
+uniform float uOuterAmount;
+uniform float uOuterHeight;
+uniform float uOuterOpacity;
+uniform float uMaxLuma;
+uniform float4 uFace0;
+uniform float4 uFace1;
+uniform float4 uFace2;
+uniform float uRimAmount;
+uniform float uRimHeight;
+uniform float uRimSpread;
+uniform float uRimOffset;
+uniform float uRimBias;
+uniform float uHighlight;
+uniform float uHighlightSpread;
+uniform float uHighlightSaturation;
+uniform float uHighlightGain;
+uniform float uHighlightLift;
 $VELVET_FUNCS
 
-void over(inout vec4 acc, vec3 rgb, float a) {
-    a = clamp(a, 0.0, 1.0);
-    acc.rgb = rgb * a + acc.rgb * (1.0 - a);
-    acc.a = a + acc.a * (1.0 - a);
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+float unit(float v) { return clamp(v, 0.0, 1.0); }
+
+vec3 applyM(vec3 c, vec4 r0, vec4 r1, vec4 r2) {
+    vec4 v = vec4(c, 1.0);
+    return vec3(dot(r0, v), dot(r1, v), dot(r2, v));
 }
 
 float sdRound(vec2 p, vec2 halfSize, float r) {
-    vec2 q = abs(p) - halfSize + vec2(r, r);
-    return length(max(q, vec2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
+    vec2 q = abs(p) - halfSize + vec2(r);
+    return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
-vec3 velvetAt(vec2 local) {
-    vec2 s = local + uOffset;
-    vec2 uv = s / max(uScreen, vec2(1.0, 1.0));
+vec2 sdNormal(vec2 q, vec2 halfSize, float r) {
+    float e = 0.5;
+    vec2 n = vec2(
+        sdRound(q + vec2(e, 0.0), halfSize, r) - sdRound(q - vec2(e, 0.0), halfSize, r),
+        sdRound(q + vec2(0.0, e), halfSize, r) - sdRound(q - vec2(0.0, e), halfSize, r)
+    );
+    return normalize(n + vec2(1e-5, 1e-5));
+}
+
+// The page behind the glass at a local point (dp), sampled from the live velvet.
+vec3 page(vec2 local) {
+    if (uVelvet < 0.5) {
+        return vec3(0.055, 0.06, 0.065);
+    }
+    vec2 dev = uOffset + local / max(uPixel, 1e-4);
+    vec2 uv = dev / max(uScreen, vec2(1.0));
     uv.y = 1.0 - uv.y;
-    uv = clamp(uv, vec2(0.0, 0.0), vec2(1.0, 1.0));
+    uv = clamp(uv, vec2(0.0), vec2(1.0));
     return velvetColor(uv, uScreen, uPhase, uColA, uColB);
 }
 
+// A quarter circle's worth of bend, strongest at the edge and gone at height.
+float bend(float depth, float amount, float height) {
+    float s = unit(depth / max(height, 0.001));
+    return amount * (1.0 - sqrt((2.0 - s) * s));
+}
+
+float shine(float value, float amount) {
+    return value / ((1.0 - value) * (1.0 / amount - 2.0) + 1.0);
+}
+
+float lobe(float depth, float height, float cosine, float facing, bool hard) {
+    float t = unit(depth / max(height, 0.001));
+    float band = hard ? mix(t < 1.0 ? 1.0 : 0.0, 1.0 - t, 0.75) : 1.0 - t;
+    band *= unit(depth / uPixel + 0.5) * unit((height - depth) / uPixel + 0.5);
+    return band * unit((facing - cosine) / max(1.0 - cosine, 1e-4));
+}
+
+float rim(float distance, vec2 normal) {
+    float height = uRimHeight;
+    if (height <= 0.0) return 0.0;
+    float shifted = distance + uRimOffset;
+    float depth = -shifted;
+    bool stroke = uRimOffset < 0.0 && abs(height + uRimOffset) < 0.001;
+    float covered = unit(0.5 - distance / uPixel);
+    float radial = 1.0;
+    float inner = 1.0 - covered;
+    if (!stroke) {
+        float t = 1.0 - unit(depth / height);
+        radial = mix(t != 0.0 ? 1.0 : 0.0, t, 0.75);
+        inner = unit((shifted + height) / uPixel + 0.5);
+    }
+    float envelope = radial * inner * unit(depth / uPixel + 0.5);
+    float cosine = cos(uRimSpread);
+    vec2 lobes = clamp((vec2(normal.x, -normal.x) - vec2(cosine)) / max(1.0 - cosine, 1e-4), vec2(0.0), vec2(1.0)) * envelope;
+    return shine(lobes.x, uRimAmount) + shine(lobes.y, uRimAmount);
+}
+
+vec3 tone(vec3 c) {
+    float complement = 1.0 - unit(uMaxLuma);
+    if (complement > 0.0) {
+        float luma = dot(LUMA, c);
+        float scale = unit(1.0 - luma * complement);
+        c = mix(vec3(scale * luma), scale * c, 1.0 + 0.3 * (1.0 - scale));
+    }
+    return applyM(c, uFace0, uFace1, uFace2);
+}
+
+vec3 deepen(vec3 c, float hairline) {
+    return c * (1.0 + uRimBias * hairline * (3.0 - 2.0 * c));
+}
+
 half4 main(float2 coord) {
-    vec2 center = uSize * 0.5;
-    vec2 halfSize = uSize * 0.5;
-    float dist = sdRound(coord - center, halfSize, uRadius);
-    if (dist > 0.75) {
+    float pixel = uPixel;
+    vec2 size = uSize * pixel;
+    vec2 halfSize = size * 0.5;
+    vec2 p = coord * pixel;
+    vec2 q = p - halfSize;
+    float r = min(uRadius, min(halfSize.x, halfSize.y));
+    float distance = sdRound(q, halfSize, r);
+    vec2 normal = sdNormal(q, halfSize, r);
+    float covered = unit(0.5 - distance / pixel);
+    if (covered <= 0.0) {
         return half4(0.0, 0.0, 0.0, 0.0);
     }
-    float inside = max(-dist, 0.0);
-    float shortSide = min(uSize.x, uSize.y);
-    float rimW = max(shortSide * 0.010, 1.8);
-    float lensW = max(shortSide * 0.24, 14.0);
 
-    // Outward edge normal from the rounded-rect signed distance.
-    float e = 1.0;
-    vec2 nrm = vec2(
-        sdRound(coord + vec2(e, 0.0) - center, halfSize, uRadius) - sdRound(coord - vec2(e, 0.0) - center, halfSize, uRadius),
-        sdRound(coord + vec2(0.0, e) - center, halfSize, uRadius) - sdRound(coord - vec2(0.0, e) - center, halfSize, uRadius)
-    );
-    nrm = normalize(nrm + vec2(0.0001, 0.0001));
-    // Light comes from the top-left.
-    float lit = clamp(0.5 + 0.5 * (nrm.x * -0.55 + nrm.y * -0.75), 0.0, 1.0);
-    float edge = 1.0 - smoothstep(-0.75, 0.75, dist);
+    float depth = -distance;
 
-    // 1. Edge refraction (water droplet lens). Zero in the middle of the glass.
-    float t = clamp(1.0 - inside / lensW, 0.0, 1.0);
-    float bend = t * t * (3.0 - 2.0 * t);
-    float shift = bend * lensW * 0.95;
-    vec4 acc = vec4(0.0, 0.0, 0.0, 0.0);
-    if (uVelvet > 0.5) {
-        vec3 bg = velvetAt(coord - nrm * shift);
-        float ba = smoothstep(0.0, 0.30, t) * 0.96;
-        over(acc, bg, ba);
+    // Face: bend the page in from the edge, then the outer pull, then tone it.
+    float inner = bend(depth, uInnerAmount, uInnerHeight);
+    vec3 c = page(p + inner * normal);
+
+    if (uOuterOpacity > 0.0) {
+        float outer = bend(depth, uOuterAmount, uOuterHeight);
+        float edge = unit(distance + 1.0);
+        c = mix(c, page(p + outer * normal), uOuterOpacity * edge);
     }
 
-    // 2. Reflection: soft sheen on the lit edge.
-    float sheen = exp(-inside / (lensW * 0.42)) * pow(lit, 3.0) * 0.20;
-    over(acc, vec3(1.0), sheen);
+    c = tone(c);
 
-    // 3. Depth: dark inner band on the side away from the light.
-    float shade = exp(-inside / (lensW * 0.50)) * pow(1.0 - lit, 2.0) * 0.40;
-    over(acc, vec3(0.0), shade);
+    // Hairline rim (darkens the edge slightly, like the reference filter).
+    float hairline = rim(distance, normal);
+    if (hairline > 1e-5) {
+        c = deepen(c, hairline);
+    }
 
-    // 4. Caustic light line just inside the lit rim.
-    float caust = exp(-pow((inside - rimW * 3.2) / (rimW * 2.2), 2.0)) * pow(lit, 1.5) * 0.30;
-    over(acc, vec3(1.0), caust);
+    // Top and bottom highlight lobes: brightens the edge and deepens its colour.
+    if (uHighlight > 0.0 && distance < pixel) {
+        float cosine = cos(uHighlightSpread);
+        float soft = cos(uHighlightSpread * 0.65);
+        float light = 0.0;
+        light += shine(lobe(-distance, 1.0, cosine, normal.y, true), 0.5);
+        light += shine(lobe(-distance, 1.0, cosine, -normal.y, true), 0.5);
+        light += shine(lobe(-distance, 8.0, soft, normal.y, false), 0.5 * 0.15);
+        light += shine(lobe(-distance, 8.0, soft, -normal.y, false), 0.5 * 0.15);
+        light = unit(light * uHighlight);
+        float luma = dot(c, LUMA);
+        vec3 vivid = uHighlightSaturation * (c - luma) + uHighlightGain * luma + uHighlightLift;
+        c = mix(c, clamp(vivid, vec3(0.0), vec3(1.0)), light);
+    }
 
-    // 5. Chromatic fringe right at the rim: warm near the light, cool away.
-    float fr = (1.0 - smoothstep(rimW * 0.4, rimW * 3.0, inside)) * edge;
-    float fa = fr * pow(lit, 1.6) * 0.50;
-    over(acc, vec3(1.0, 0.56, 0.16), fa);
-    float fb = fr * pow(1.0 - lit, 1.6) * 0.46;
-    over(acc, vec3(0.22, 0.52, 1.0), fb);
+    if (uPress > 0.001) {
+        c = mix(c, vec3(1.0), 0.10 * unit(uPress));
+    }
 
-    // 6. Thin white rim, brightest on the lit side.
-    float ra = (1.0 - smoothstep(rimW * 0.25, rimW, inside)) * (0.28 + 0.62 * pow(lit, 1.8));
-    over(acc, vec3(1.0), ra);
-
-    // 7. Small water-drop glint on the lit rim.
-    float glint = (1.0 - smoothstep(rimW * 1.2, rimW * 4.5, inside)) * smoothstep(0.90, 0.995, lit) * 0.55;
-    over(acc, vec3(1.0), glint);
-
-    // 8. Soft press glow.
-    float pa = 0.08 * uPress;
-    over(acc, vec3(1.0), pa);
-
-    // AGSL output is premultiplied: rgb must be scaled by alpha.
-    float a = clamp(acc.a * edge, 0.0, 1.0);
-    vec3 c = clamp(acc.rgb * edge, vec3(0.0, 0.0, 0.0), vec3(a));
-    return half4(c, a);
+    float a = covered;
+    c = clamp(c, vec3(0.0), vec3(1.0));
+    return half4(c * a, a);
 }
 """
 }
