@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/GungaLyrics-5.1-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk out/GungaLyrics-5.5-debug.apk
 
       - name: Check signing secrets
         id: signcheck
@@ -58,7 +58,7 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
           export KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
           gradle assembleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk out/GungaLyrics-5.1-release.apk
+          cp app/build/outputs/apk/release/app-release.apk out/GungaLyrics-5.5-release.apk
 
       - name: Verify APKs
         run: |

@@ -91,6 +91,12 @@ uniform float3 uColB;
 uniform float uVelvet;
 $VELVET_FUNCS
 
+void over(inout vec4 acc, vec3 rgb, float a) {
+    a = clamp(a, 0.0, 1.0);
+    acc.rgb = rgb * a + acc.rgb * (1.0 - a);
+    acc.a = a + acc.a * (1.0 - a);
+}
+
 float sdRound(vec2 p, vec2 halfSize, float r) {
     vec2 q = abs(p) - halfSize + vec2(r, r);
     return length(max(q, vec2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
@@ -125,7 +131,7 @@ half4 main(float2 coord) {
     nrm = normalize(nrm + vec2(0.0001, 0.0001));
     // Light comes from the top-left.
     float lit = clamp(0.5 + 0.5 * (nrm.x * -0.55 + nrm.y * -0.75), 0.0, 1.0);
-    float edge = smoothstep(0.75, -0.75, dist);
+    float edge = 1.0 - smoothstep(-0.75, 0.75, dist);
 
     // 1. Edge refraction (water droplet lens). Zero in the middle of the glass.
     float t = clamp(1.0 - inside / lensW, 0.0, 1.0);
@@ -135,42 +141,43 @@ half4 main(float2 coord) {
     if (uVelvet > 0.5) {
         vec3 bg = velvetAt(coord - nrm * shift);
         float ba = smoothstep(0.0, 0.30, t) * 0.96;
-        acc = vec4(bg * ba, ba);
+        over(acc, bg, ba);
     }
 
     // 2. Reflection: soft sheen on the lit edge.
     float sheen = exp(-inside / (lensW * 0.42)) * pow(lit, 3.0) * 0.20;
-    acc = vec4(1.0, 1.0, 1.0, sheen) + acc * (1.0 - sheen);
+    over(acc, vec3(1.0), sheen);
 
     // 3. Depth: dark inner band on the side away from the light.
     float shade = exp(-inside / (lensW * 0.50)) * pow(1.0 - lit, 2.0) * 0.40;
-    acc = vec4(0.0, 0.0, 0.0, shade) + acc * (1.0 - shade);
+    over(acc, vec3(0.0), shade);
 
     // 4. Caustic light line just inside the lit rim.
     float caust = exp(-pow((inside - rimW * 3.2) / (rimW * 2.2), 2.0)) * pow(lit, 1.5) * 0.30;
-    acc = vec4(1.0, 1.0, 1.0, caust) + acc * (1.0 - caust);
+    over(acc, vec3(1.0), caust);
 
     // 5. Chromatic fringe right at the rim: warm near the light, cool away.
-    float fr = smoothstep(rimW * 3.0, rimW * 0.4, inside) * edge;
+    float fr = (1.0 - smoothstep(rimW * 0.4, rimW * 3.0, inside)) * edge;
     float fa = fr * pow(lit, 1.6) * 0.50;
-    acc = vec4(1.0, 0.56, 0.16, fa) + acc * (1.0 - fa);
+    over(acc, vec3(1.0, 0.56, 0.16), fa);
     float fb = fr * pow(1.0 - lit, 1.6) * 0.46;
-    acc = vec4(0.22, 0.52, 1.0, fb) + acc * (1.0 - fb);
+    over(acc, vec3(0.22, 0.52, 1.0), fb);
 
     // 6. Thin white rim, brightest on the lit side.
-    float ra = smoothstep(rimW, rimW * 0.25, inside) * (0.28 + 0.62 * pow(lit, 1.8));
-    acc = vec4(1.0, 1.0, 1.0, ra) + acc * (1.0 - ra);
+    float ra = (1.0 - smoothstep(rimW * 0.25, rimW, inside)) * (0.28 + 0.62 * pow(lit, 1.8));
+    over(acc, vec3(1.0), ra);
 
     // 7. Small water-drop glint on the lit rim.
-    float glint = smoothstep(rimW * 4.5, rimW * 1.2, inside) * smoothstep(0.90, 0.995, lit) * 0.55;
-    acc = vec4(1.0, 1.0, 1.0, glint) + acc * (1.0 - glint);
+    float glint = (1.0 - smoothstep(rimW * 1.2, rimW * 4.5, inside)) * smoothstep(0.90, 0.995, lit) * 0.55;
+    over(acc, vec3(1.0), glint);
 
     // 8. Soft press glow.
     float pa = 0.08 * uPress;
-    acc = vec4(1.0, 1.0, 1.0, pa) + acc * (1.0 - pa);
+    over(acc, vec3(1.0), pa);
 
+    // AGSL output is premultiplied: rgb must be scaled by alpha.
     float a = clamp(acc.a * edge, 0.0, 1.0);
-    vec3 c = clamp(acc.rgb * edge, vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0));
+    vec3 c = clamp(acc.rgb * edge, vec3(0.0, 0.0, 0.0), vec3(a));
     return half4(c, a);
 }
 """

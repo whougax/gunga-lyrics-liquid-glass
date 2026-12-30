@@ -57,7 +57,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(d(12), 0, 0, 0)
                 addView(Ui.text(this@MainActivity, "Gunga Lyrics", 28f, bold = true).apply { typeface = resources.getFont(R.font.shaxizor) })
-                addView(Ui.text(this@MainActivity, "v5.4", 14f, muted = true))
+                addView(Ui.text(this@MainActivity, "v5.5", 14f, muted = true))
             })
         })
         col.addView(outlineButton(if (on) "Stop overlay" else "Start overlay") {
