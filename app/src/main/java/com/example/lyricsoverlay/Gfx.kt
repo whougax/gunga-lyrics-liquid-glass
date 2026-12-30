@@ -211,7 +211,7 @@ class Spring(value: Float = 0f) {
         val v0 = velocity
         if (x0 == 0f && v0 == 0f) return false
         val d = dt.coerceIn(0f, 0.1f)
-        val w = (2.0 * PI / tuning.response.coerceAtLeast(0.01)).toFloat()
+        val w = (2.0 * PI / tuning.response.coerceAtLeast(0.01f)).toFloat()
         val z = tuning.damping.coerceIn(0.05f, 1f)
         val x: Float
         val v: Float
