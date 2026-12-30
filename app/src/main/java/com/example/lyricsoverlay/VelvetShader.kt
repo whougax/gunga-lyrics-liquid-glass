@@ -153,18 +153,37 @@ vec3 velvetColor(vec2 uv, vec2 res, float ph, vec3 colA, vec3 colB) {
     vec3 n = normalize(vec3((h0 - hx) * 7.0, (h0 - hy) * 7.0, 1.0));
     vec3 L = normalize(vec3(-0.45, 0.62, 0.64));
     float diff = clamp(dot(n, L) * 0.5 + 0.5, 0.0, 1.0);
+    float spec = pow(clamp(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0, 1.0), 28.0);
     float blend = clamp(0.5 + 0.42 * sin(q.x * 1.3 - q.y * 1.7 + ph) + 0.22 * h0, 0.0, 1.0);
     vec3 base = mix(colA, colB, smoothstep(0.08, 0.92, blend));
     float body = mix(0.28, 1.12, smoothstep(-1.35, 1.25, h0));
     vec3 col = base * body * (0.42 + 0.72 * diff);
     float ridge = 1.0 - abs(sin(q.x * 5.3 + sin(q.y * 4.1 + 2.0 * ph) * 1.2 + 2.0 * ph));
     ridge = pow(clamp(ridge, 0.0, 1.0), 7.0);
+    float ridge2 = 1.0 - abs(sin(q.y * 6.1 - q.x * 2.3 - 3.0 * ph));
+    ridge2 = pow(clamp(ridge2, 0.0, 1.0), 9.0);
     vec3 caus = mix(base, vec3(1.0, 1.0, 1.0), 0.42);
-    col += caus * ridge * 0.45 * (0.35 + 0.65 * diff);
+    col += caus * (ridge * 0.55 + ridge2 * 0.28) * (0.35 + 0.65 * diff);
+    col += vec3(1.0, 0.97, 0.95) * spec * 0.16;
+    col *= mix(0.55, 1.0, smoothstep(-1.6, -0.2, h0));
     vec2 cc = (uv - vec2(0.5, 0.48)) * vec2(aspect * 0.78, 1.0);
     float d = length(cc);
     float centre = smoothstep(0.06, 0.72, d);
     col *= mix(0.36, 1.0, centre);
+    float vlum = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(vec3(vlum) * 0.55 + vec3(0.012, 0.012, 0.02), col, mix(0.45, 1.0, centre));
+    float vg = vhash(uv * res + vec2(ph * 9.0, ph * 5.0)) - 0.5;
+    col += vg * 0.024;
+    vec2 vsc = uv * vec2(max(aspect, 1.0), 1.0) * 38.0;
+    vec2 vcell = floor(vsc);
+    vec2 vcf = fract(vsc) - 0.5;
+    float vrnd = vhash(vcell + 3.7);
+    float vpresent = step(0.982, vrnd);
+    float vrate = 1.0 + floor(vrnd * 5.0);
+    float vtw = 0.5 + 0.5 * sin(ph * vrate + vrnd * 62.83);
+    vtw = pow(vtw, 14.0);
+    float vsp = vpresent * vtw * smoothstep(0.11, 0.0, length(vcf));
+    col += vec3(1.0, 1.0, 1.0) * vsp * 0.9 * mix(0.35, 1.0, centre);
     return col;
 }
 """
@@ -179,10 +198,7 @@ uniform float3 uColA;
 uniform float3 uColB;
 uniform float uDark;
 uniform float uPress;
-uniform float uMode;
 uniform float uQuality;
-uniform float uDotStep;
-uniform float uDotR;
 $VELVET_FUNCS
 
 float sdRound(vec2 p, vec2 halfSize, float r) {
@@ -190,30 +206,13 @@ float sdRound(vec2 p, vec2 halfSize, float r) {
     return length(max(q, vec2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
-vec3 dotsAt(vec2 q) {
-    vec3 base = mix(vec3(0.055, 0.055, 0.075), vec3(0.024, 0.024, 0.034), uDark);
-    vec2 g = q / max(uSize.y, 1.0);
-    float w1 = 0.5 + 0.5 * sin(g.x * 2.1 + sin(g.y * 1.7 + uPhase) + uPhase);
-    float w2 = 0.5 + 0.5 * sin(g.y * 2.6 - g.x * 1.3 - uPhase + 1.7);
-    vec3 c = base;
-    c += uColA * 0.34 * (0.30 + 0.70 * w1);
-    c += uColB * 0.34 * (0.30 + 0.70 * w2);
-    vec2 cell = mod(q, vec2(uDotStep, uDotStep)) - vec2(uDotStep * 0.5, uDotStep * 0.5);
-    float dotD = length(cell);
-    float dotM = smoothstep(uDotR + 0.9, uDotR - 0.3, dotD);
-    vec3 dotCol = mix(vec3(0.95, 0.95, 0.95), vec3(0.35, 0.35, 0.35), uDark);
-    c = mix(c, dotCol, dotM * mix(0.20, 0.16, uDark));
-    return c;
-}
-
+// Transparent glass: always sample the real animated velvet behind it at
+// screen position, so the glass bends and blurs the live background.
 vec3 sampleAt(vec2 local) {
-    if (uMode > 0.5) {
-        vec2 s = local + uOffset;
-        vec2 uv = s / max(uScreen, vec2(1.0, 1.0));
-        uv.y = 1.0 - uv.y;
-        return velvetColor(uv, uScreen, uPhase, uColA, uColB);
-    }
-    return dotsAt(local);
+    vec2 s = local + uOffset;
+    vec2 uv = s / max(uScreen, vec2(1.0, 1.0));
+    uv.y = 1.0 - uv.y;
+    return velvetColor(uv, uScreen, uPhase, uColA, uColB);
 }
 
 half4 main(float2 coord) {
@@ -249,10 +248,11 @@ half4 main(float2 coord) {
         }
     }
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
-    col = max(mix(vec3(lum, lum, lum), col, 1.32), vec3(0.0, 0.0, 0.0));
+    col = max(mix(vec3(lum, lum, lum), col, 1.18), vec3(0.0, 0.0, 0.0));
     vec3 tintCol = mix(vec3(0.97, 0.97, 0.97), vec3(0.075, 0.075, 0.075), uDark);
     float lumFactor = smoothstep(0.12, 0.82, lum);
-    col = mix(col, tintCol, mix(0.36, 0.22, lumFactor));
+    // Very light tint keeps the glass clear and the backdrop visible.
+    col = mix(col, tintCol, mix(0.09, 0.04, lumFactor));
     float facing = clamp(0.5 + 0.5 * (-n.x * 0.55 - n.y * 0.75), 0.0, 1.0);
     float edgeBand = exp(-inside / 10.0);
     col += vec3(0.90, 0.95, 1.0) * edgeBand * pow(facing, 2.2) * 0.34;

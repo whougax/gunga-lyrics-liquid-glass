@@ -484,7 +484,7 @@ class LyricsService : NotificationListenerService() {
         val r = dp(22).toFloat()
         val tint = GradientDrawable().apply {
             cornerRadius = r
-            setColor(if (dark) Color.argb(102, 18, 18, 18) else Color.argb(102, 250, 250, 250))
+            setColor(if (dark) Color.argb(28, 18, 18, 18) else Color.argb(36, 250, 250, 250))
         }
         val sheen = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -523,7 +523,7 @@ class LyricsService : NotificationListenerService() {
 
     private fun pillBg() = GradientDrawable().apply {
         cornerRadius = dp(18).toFloat()
-        setColor(Color.argb(70, 0, 0, 0))
+        setColor(Color.argb(30, 0, 0, 0))
         setStroke(dp(1), Color.argb(60, 255, 255, 255))
     }
 
@@ -583,7 +583,7 @@ class LyricsService : NotificationListenerService() {
         val r = dp(26).toFloat()
         val tint = GradientDrawable().apply {
             cornerRadius = r
-            setColor(Color.argb(88, 10, 10, 16))
+            setColor(Color.argb(30, 10, 10, 16))
         }
         val sheen = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,

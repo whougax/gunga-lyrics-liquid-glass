@@ -169,10 +169,7 @@ class LiquidGlassView(c: Context) : LinearLayout(c) {
             s.setFloatUniform("uColB", Color.red(c2) / 255f, Color.green(c2) / 255f, Color.blue(c2) / 255f)
             s.setFloatUniform("uDark", if (dark) 1f else 0f)
             s.setFloatUniform("uPress", pressAmount.coerceIn(0f, 1.2f))
-            s.setFloatUniform("uMode", backdropMode)
             s.setFloatUniform("uQuality", 1f)
-            s.setFloatUniform("uDotStep", 22f * dens)
-            s.setFloatUniform("uDotR", 1.25f * dens)
             paint.shader = s
             paint.alpha = 255
             canvas.drawRect(0f, 0f, w, h, paint)
@@ -272,60 +269,23 @@ object GlassPainter {
         val save = cv.save()
         cv.clipPath(path)
 
-        // 1. Backdrop seen through the glass.
-        if (mode > 0.5f) {
-            val base = LinearGradient(0f, 0f, w, h,
-                intArrayOf(darkColor(col1), darkColor(col2)), null, Shader.TileMode.CLAMP)
-            p.shader = base
+        // 1. Transparent glass: the live velvet background behind shows through.
+        //    A soft moving colour veil reacts to the backdrop instead of hiding it.
+        val m = maxOf(w, h)
+        for (i in 0 until 2) {
+            val fi = i.toFloat()
+            val cx = w * (0.5f + 0.34f * sin(phase + fi * 2.1f + 0.4f))
+            val cy = h * (0.5f + 0.34f * cos(phase + fi * 1.7f))
+            val rad = m * (0.62f + 0.08f * sin(phase + fi))
+            val cc = if (i % 2 == 0) col1 else col2
+            p.shader = RadialGradient(cx, cy, rad,
+                intArrayOf(withA(cc, 30), withA(cc, 0)), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
             cv.drawRect(0f, 0f, w, h, p)
-            val m = maxOf(w, h)
-            for (i in 0 until 3) {
-                val fi = i.toFloat()
-                val cx = w * (0.5f + 0.34f * sin(phase + fi * 2.1f + 0.4f))
-                val cy = h * (0.5f + 0.34f * cos(phase + fi * 1.7f))
-                val rad = m * (0.62f + 0.08f * sin(phase + fi))
-                val cc = if (i % 2 == 0) col1 else col2
-                p.shader = RadialGradient(cx, cy, rad,
-                    intArrayOf(withA(cc, 150), withA(cc, 0)), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
-                cv.drawRect(0f, 0f, w, h, p)
-            }
-        } else {
-            p.shader = null
-            p.color = if (dark) Color.rgb(13, 13, 19) else Color.rgb(233, 234, 242)
-            cv.drawRect(0f, 0f, w, h, p)
-            val m = maxOf(w, h)
-            for (i in 0 until 2) {
-                val fi = i.toFloat()
-                val cx = w * (0.5f + 0.30f * sin(phase * 0.5f + fi * 2.4f + 0.3f))
-                val cy = h * (0.5f + 0.30f * cos(phase * 0.5f + fi * 1.9f))
-                val rad = m * 0.70f
-                val cc = if (i == 0) col1 else col2
-                p.shader = RadialGradient(cx, cy, rad,
-                    intArrayOf(withA(cc, if (dark) 130 else 110), withA(cc, 0)), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
-                cv.drawRect(0f, 0f, w, h, p)
-            }
-            // Dot grid: refraction has texture to bend.
-            p.shader = null
-            val step = 22f * dens
-            val rad = 1.25f * dens
-            p.color = if (dark) Color.argb(70, 255, 255, 255) else Color.argb(55, 0, 0, 0)
-            var y = step * 0.5f
-            while (y < h) {
-                var x = step * 0.5f
-                while (x < w) {
-                    cv.drawCircle(x, y, rad, p)
-                    x += step
-                }
-                y += step
-            }
         }
         p.shader = null
 
-        // 2. Adaptive tint: follows what is behind the glass.
-        val lum = (Gfx.luminance(col1) + Gfx.luminance(col2)) * 0.5f
-        val bright = lum > 0.5f
-        val tintAlpha = if (dark) (if (bright) 120 else 92) else (if (bright) 138 else 170)
-        p.color = if (dark) Color.argb(tintAlpha, 12, 12, 18) else Color.argb(tintAlpha, 248, 249, 255)
+        // 2. Light adaptive tint: clear glass, slightly frosted in light mode.
+        p.color = if (dark) Color.argb(14, 255, 255, 255) else Color.argb(36, 248, 249, 255)
         cv.drawRect(0f, 0f, w, h, p)
 
         // 3. Top sheen.
@@ -419,10 +379,10 @@ class GlassSurfaceDrawable(
         canvas.clipPath(path)
 
         val a = when {
-            dk && prominent -> 176
-            dk -> 128
-            prominent -> 218
-            else -> 172
+            dk && prominent -> 34
+            dk -> 20
+            prominent -> 68
+            else -> 44
         }
         paint.shader = null
         paint.color = if (dk) Color.argb(a, 20, 20, 26) else Color.argb(a, 250, 250, 254)
