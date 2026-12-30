@@ -46,7 +46,7 @@ object GlassKit {
             this.dark = dark
             this.cornerRadius = radiusPx
             this.backdropMode = mode
-            this.animate = animate && Gfx.tier(c) == GfxTier.FULL
+            this.animate = false
         }
     }
 
@@ -154,22 +154,9 @@ class LiquidGlassView(c: Context) : LinearLayout(c) {
     private fun drawAgs(canvas: Canvas, w: Float, h: Float, r: Float) {
         val s = ags ?: return
         try {
-            getLocationInWindow(loc)
-            val rv = rootView
-            val sw = if (rv != null && rv.width > 0) rv.width.toFloat() else resources.displayMetrics.widthPixels.toFloat()
-            val sh = if (rv != null && rv.height > 0) rv.height.toFloat() else resources.displayMetrics.heightPixels.toFloat()
-            val c1 = VelvetColors.color1(context)
-            val c2 = VelvetColors.color2(context)
             s.setFloatUniform("uSize", w, h)
-            s.setFloatUniform("uOffset", loc[0].toFloat(), loc[1].toFloat())
-            s.setFloatUniform("uScreen", sw, sh)
             s.setFloatUniform("uRadius", r)
-            s.setFloatUniform("uPhase", VelvetClock.phase())
-            s.setFloatUniform("uColA", Color.red(c1) / 255f, Color.green(c1) / 255f, Color.blue(c1) / 255f)
-            s.setFloatUniform("uColB", Color.red(c2) / 255f, Color.green(c2) / 255f, Color.blue(c2) / 255f)
-            s.setFloatUniform("uDark", if (dark) 1f else 0f)
             s.setFloatUniform("uPress", pressAmount.coerceIn(0f, 1.2f))
-            s.setFloatUniform("uQuality", 1f)
             paint.shader = s
             paint.alpha = 255
             canvas.drawRect(0f, 0f, w, h, paint)

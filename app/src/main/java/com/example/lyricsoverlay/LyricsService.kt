@@ -437,27 +437,10 @@ class LyricsService : NotificationListenerService() {
         return raw
     }
 
-    // Gaussian blur of the card background (Android 12+ RenderEffect).
-    // Strength is capped per GPU tier so weaker phones (Mali-G52 and similar)
-    // stay smooth instead of overloading the blur pass.
+    // The card art is never blurred. A blur on the art made the card look frosted,
+    // so clear glass is used on every phone (see applyWindowGlass).
     private fun applyBlur(v: View) {
-        if (Build.VERSION.SDK_INT < 31) return
-        val s = Style.load(this)
-        val on = s.cardStyle == 0 && s.blurDp > 0f
-        if (!on) {
-            try { v.setRenderEffect(null) } catch (e: Throwable) { }
-            return
-        }
-        val radius = when (Gfx.tier(this)) {
-            GfxTier.FULL -> s.blurDp
-            GfxTier.MEDIUM -> minOf(s.blurDp, 18f)
-            GfxTier.LITE -> minOf(s.blurDp, 10f)
-        }
-        try {
-            v.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
-        } catch (e: Throwable) {
-            try { v.setRenderEffect(null) } catch (e2: Throwable) { }
-        }
+        try { v.setRenderEffect(null) } catch (e: Throwable) { }
     }
 
     // Liquid glass shows the blurred art behind the card. Solid and gradient don't.
@@ -482,9 +465,10 @@ class LyricsService : NotificationListenerService() {
     // (#121212 dark, #FAFAFA light), a soft sheen down the top edge, and a hairline rim.
     private fun glassDrawable(dark: Boolean): android.graphics.drawable.Drawable {
         val r = dp(22).toFloat()
+        // Clear glass body: no fill. Only the rims draw, so the content behind stays visible.
         val tint = GradientDrawable().apply {
             cornerRadius = r
-            setColor(if (dark) Color.argb(10, 18, 18, 18) else Color.argb(14, 250, 250, 250))
+            setColor(Color.TRANSPARENT)
         }
         val rim = GradientDrawable().apply {
             cornerRadius = r
@@ -509,17 +493,17 @@ class LyricsService : NotificationListenerService() {
         val cd = cardDlg?.window ?: return
         val glass = !faded && Themes.themed(this)?.glass == true
         cd.setBackgroundDrawable(if (glass) glassDrawable(Ui.dark(this)) else ColorDrawable(Color.TRANSPARENT))
+        // Cross-window blur is off: it is the layer that made the card look frosted.
         if (Build.VERSION.SDK_INT >= 31) {
             try {
-                val on = glass && blurOn() && Gfx.tier(this) != GfxTier.LITE
-                cd.setBackgroundBlurRadius(if (on) Style.load(this).blurDp.toInt() else 0)
+                cd.setBackgroundBlurRadius(0)
             } catch (e: Throwable) { }
         }
     }
 
     private fun pillBg() = GradientDrawable().apply {
         cornerRadius = dp(18).toFloat()
-        setColor(Color.argb(8, 0, 0, 0))
+        setColor(Color.TRANSPARENT)
         setStroke(dp(1), Color.argb(110, 255, 255, 255))
     }
 
@@ -579,7 +563,7 @@ class LyricsService : NotificationListenerService() {
         val r = dp(26).toFloat()
         val tint = GradientDrawable().apply {
             cornerRadius = r
-            setColor(Color.argb(8, 10, 10, 16))
+            setColor(Color.TRANSPARENT)
         }
         val rim = GradientDrawable().apply {
             cornerRadius = r
