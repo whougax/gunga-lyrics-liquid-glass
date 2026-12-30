@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
@@ -26,6 +27,8 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
@@ -222,6 +225,36 @@ object Ui {
         setPadding(0, dp(c, 13), 0, dp(c, 13))
         addView(text(c, label, 15f), LinearLayout.LayoutParams(0, -2, 1f))
         addView(control)
+    }
+
+    // Rounded album-art poster for song lists. Falls back to a music note.
+    fun poster(c: Context, artist: String, title: String, sizeDp: Int = 46): FrameLayout {
+        val s = dp(c, sizeDp)
+        val box = FrameLayout(c).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(c, 10).toFloat()
+                setColor(if (dark(c)) Color.argb(30, 255, 255, 255) else Color.argb(22, 0, 0, 0))
+            }
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(c, 10).toFloat())
+                }
+            }
+        }
+        val bmp = Posters.load(c, artist, title)
+        if (bmp != null) {
+            box.addView(ImageView(c).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setImageBitmap(bmp)
+            }, FrameLayout.LayoutParams(-1, -1))
+        } else {
+            box.addView(text(c, "\u266A", sizeDp * 0.42f, muted = true).apply {
+                gravity = Gravity.CENTER
+            }, FrameLayout.LayoutParams(-1, -1))
+        }
+        box.layoutParams = LinearLayout.LayoutParams(s, s).apply { rightMargin = dp(c, 12) }
+        return box
     }
 
     fun miniBtn(c: Context, glyph: String, onClick: () -> Unit) = TextView(c).apply {

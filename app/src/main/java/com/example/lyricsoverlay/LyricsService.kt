@@ -228,6 +228,9 @@ class LyricsService : NotificationListenerService() {
         currentTitle = title
         currentArtist = artist
         History.add(this, title, artist, durSec)
+        // Keep a small poster so song lists show the album art.
+        val artNow = currentArt
+        if (artNow != null) io.execute { Posters.save(this, artist, title, artNow) }
         titleTv?.text = title
         artistTv?.text = artist
         artView?.setImageBitmap(bgBitmap()); thumbView?.setImageBitmap(currentArt)
@@ -482,8 +485,13 @@ class LyricsService : NotificationListenerService() {
             cornerRadius = r
             setStroke(dp(1), Color.argb(if (dark) 70 else 140, 255, 255, 255))
         }
+        // Thin top reflection only (no body fill).
+        val sheen = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(if (dark) 26 else 40, 255, 255, 255), Color.argb(0, 255, 255, 255))
+        ).apply { cornerRadius = r }
         return android.graphics.drawable.LayerDrawable(
-            arrayOf<android.graphics.drawable.Drawable>(tint, highlight, rim)
+            arrayOf<android.graphics.drawable.Drawable>(tint, sheen, highlight, rim)
         )
     }
 
@@ -501,10 +509,19 @@ class LyricsService : NotificationListenerService() {
         }
     }
 
-    private fun pillBg() = GradientDrawable().apply {
-        cornerRadius = dp(18).toFloat()
-        setColor(Color.TRANSPARENT)
-        setStroke(dp(1), Color.argb(110, 255, 255, 255))
+    private fun pillBg(): android.graphics.drawable.Drawable {
+        val r = dp(18).toFloat()
+        val tint = GradientDrawable().apply { cornerRadius = r; setColor(Color.TRANSPARENT) }
+        val sheen = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(28, 255, 255, 255), Color.argb(0, 255, 255, 255))).apply { cornerRadius = r }
+        val rim = GradientDrawable().apply {
+            cornerRadius = r
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(1), Color.argb(110, 255, 255, 255))
+        }
+        return android.graphics.drawable.LayerDrawable(
+            arrayOf<android.graphics.drawable.Drawable>(tint, sheen, rim)
+        )
     }
 
     // Card background for the chosen card style.
@@ -570,8 +587,10 @@ class LyricsService : NotificationListenerService() {
             setColor(Color.TRANSPARENT)
             setStroke(dp(1), Color.argb(130, 255, 255, 255))
         }
+        val sheen = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(30, 255, 255, 255), Color.argb(0, 255, 255, 255))).apply { cornerRadius = r }
         return android.graphics.drawable.LayerDrawable(
-            arrayOf<android.graphics.drawable.Drawable>(tint, rim)
+            arrayOf<android.graphics.drawable.Drawable>(tint, sheen, rim)
         )
     }
 

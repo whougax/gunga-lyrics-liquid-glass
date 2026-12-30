@@ -1,6 +1,7 @@
 package com.example.lyricsoverlay
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
@@ -11,15 +12,17 @@ import android.widget.TextView
 class HistoryActivity : Activity() {
     private fun d(v: Int) = Ui.dp(this, v)
     private var busy = false
+    private var shownCount = -1
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Ui.applyWindow(this)
+        shownCount = LyricsCache.count(this)
         val arr = History.load(this)
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.card(this@HistoryActivity)
-            setPadding(d(16), d(4), d(16), d(4))
+            setPadding(d(14), d(4), d(16), d(4))
         }
         if (arr.length() == 0) {
             list.addView(Ui.text(this, "Nothing played yet", 15f, muted = true).apply { setPadding(0, d(14), 0, d(14)) })
@@ -33,8 +36,9 @@ class HistoryActivity : Activity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, d(12), 0, d(12))
+                setPadding(0, d(10), 0, d(10))
             }
+            row.addView(Ui.poster(this, artist, title, 46))
             row.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.text(this@HistoryActivity, title, 16f, bold = true))
@@ -56,6 +60,14 @@ class HistoryActivity : Activity() {
                 .apply { setPadding(0, d(4), 0, d(8)) })
             addView(list, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(12) })
             addView(Ui.button(this@HistoryActivity, "Save all lyrics for offline") { saveAll(unsaved()) })
+            addView(Ui.outlineButton(this@HistoryActivity, "Delete lyrics") {
+                startActivity(Intent(this@HistoryActivity, LyricsManagerActivity::class.java)
+                    .putExtra(LyricsManagerActivity.MODE, LyricsManagerActivity.MODE_HISTORY))
+            })
+            addView(Ui.outlineButton(this@HistoryActivity, "Downloaded songs' lyrics") {
+                startActivity(Intent(this@HistoryActivity, LyricsManagerActivity::class.java)
+                    .putExtra(LyricsManagerActivity.MODE, LyricsManagerActivity.MODE_DOWNLOADED))
+            })
             addView(Ui.button(this@HistoryActivity, "Clear history") {
                 History.clear(this@HistoryActivity)
                 recreate()
@@ -65,6 +77,11 @@ class HistoryActivity : Activity() {
             background = Ui.pageBg(this@HistoryActivity)
             addView(col)
         })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (shownCount >= 0 && LyricsCache.count(this) != shownCount) recreate()
     }
 
     private fun pill(label: String, onClick: () -> Unit) = TextView(this).apply {

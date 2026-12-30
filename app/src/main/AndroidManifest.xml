@@ -22,6 +22,7 @@
         <activity android:name=".MainActivity" android:exported="false" />
         <activity android:name=".FontActivity" android:exported="false" />
         <activity android:name=".HistoryActivity" android:exported="false" />
+        <activity android:name=".LyricsManagerActivity" android:exported="false" />
         <activity android:name=".AnimationActivity" android:exported="false" />
         <activity android:name=".ThemesActivity" android:exported="false" />
         <activity android:name=".StyleActivity" android:exported="false" />

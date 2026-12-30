@@ -23,7 +23,8 @@ class WizardActivity : Activity() {
         val title: String,
         val body: String,
         val done: (Context) -> Boolean,
-        val go: (Activity) -> Unit
+        val go: (Activity) -> Unit,
+        val grantLabel: String = "Grant access"
     )
 
     private val steps = listOf(
@@ -38,7 +39,11 @@ class WizardActivity : Activity() {
             { a: Activity -> a.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${a.packageName}"))) }),
         Step("Notifications", "Shows lyrics in the notification bar and on the lock screen.",
             { c: Context -> Perms.notif(c) },
-            { a: Activity -> if (Build.VERSION.SDK_INT >= 33) a.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7) })
+            { a: Activity -> if (Build.VERSION.SDK_INT >= 33) a.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7) }),
+        Step("Auto-save lyrics", "Save the lyrics of songs you hear for offline use. Works on Wi-Fi or mobile data. If you say no, you can turn it on or off later in the app.",
+            { c: Context -> Style.prefs(c).getBoolean("autosave", false) },
+            { a: Activity -> Style.prefs(a).edit().putBoolean("autosave", true).apply() },
+            "Allow")
     )
 
     private var index = 0
@@ -111,7 +116,7 @@ class WizardActivity : Activity() {
         val c = this
         val s = steps[index]
         val st = Ui.text(c, "", 14f, muted = true)
-        val grant = Ui.button(c, "Grant access") { s.go(this) }
+        val grant = Ui.button(c, s.grantLabel) { s.go(this@WizardActivity); refresh() }
         val cont = Ui.button(c, "Continue") { next() }
         cont.visibility = View.GONE
         statusTv = st

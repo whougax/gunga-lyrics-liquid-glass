@@ -7,14 +7,17 @@ import java.io.File
 import java.security.MessageDigest
 
 object LyricsCache {
+    data class Entry(val artist: String, val title: String)
+
     private fun dir(c: Context): File = File(c.filesDir, "lyrics").apply { mkdirs() }
 
-    private fun fileFor(c: Context, artist: String, title: String): File {
+    private fun hash(artist: String, title: String): String {
         val key = "${artist.trim().lowercase()}|${title.trim().lowercase()}"
-        val hash = MessageDigest.getInstance("SHA-1").digest(key.toByteArray())
+        return MessageDigest.getInstance("SHA-1").digest(key.toByteArray())
             .joinToString("") { "%02x".format(it) }
-        return File(dir(c), "$hash.json")
     }
+
+    private fun fileFor(c: Context, artist: String, title: String): File = File(dir(c), "${hash(artist, title)}.json")
 
     fun has(c: Context, artist: String, title: String): Boolean = fileFor(c, artist, title).exists()
 
@@ -55,7 +58,29 @@ object LyricsCache {
         } catch (e: Exception) { null }
     }
 
-    fun count(c: Context): Int = dir(c).listFiles()?.size ?: 0
+    // Every saved lyric file, with the artist and title stored inside it.
+    fun list(c: Context): List<Entry> {
+        val out = mutableListOf<Entry>()
+        try {
+            dir(c).listFiles()?.forEach { f ->
+                if (f.isFile && f.name.endsWith(".json")) {
+                    try {
+                        val o = JSONObject(f.readText())
+                        val a = o.optString("artist")
+                        val t = o.optString("title")
+                        if (t.isNotBlank()) out.add(Entry(a, t))
+                    } catch (e: Exception) { }
+                }
+            }
+        } catch (e: Exception) { }
+        return out.sortedBy { it.title.lowercase() }
+    }
+
+    // Removes one saved song's lyrics only.
+    fun delete(c: Context, artist: String, title: String): Boolean =
+        try { fileFor(c, artist, title).delete() } catch (e: Exception) { false }
+
+    fun count(c: Context): Int = dir(c).listFiles()?.count { it.isFile } ?: 0
 
     fun clear(c: Context) {
         dir(c).listFiles()?.forEach { it.delete() }

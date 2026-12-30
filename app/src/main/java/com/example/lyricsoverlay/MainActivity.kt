@@ -57,7 +57,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(d(12), 0, 0, 0)
                 addView(Ui.text(this@MainActivity, "Gunga Lyrics", 28f, bold = true).apply { typeface = resources.getFont(R.font.shaxizor) })
-                addView(Ui.text(this@MainActivity, "v5.1", 14f, muted = true))
+                addView(Ui.text(this@MainActivity, "v5.4", 14f, muted = true))
             })
         })
         col.addView(outlineButton(if (on) "Stop overlay" else "Start overlay") {
@@ -165,13 +165,13 @@ class MainActivity : Activity() {
             addView(Ui.toggle(this@MainActivity, "Auto-save every song I listen to", "autosave", false))
             val sv = Ui.text(this@MainActivity, "", 15f, muted = true)
             savedValue = sv
-            addView(Ui.row(this@MainActivity, "Saved songs", sv))
-            addView(Ui.row(this@MainActivity, "Clear saved lyrics", Ui.text(this@MainActivity, "Clear", 15f, muted = true)).apply {
+            addView(Ui.row(this@MainActivity, "Saved songs", sv).apply {
                 Ui.press(this)
-                setOnClickListener {
-                    LyricsCache.clear(this@MainActivity)
-                    refreshValues()
-                }
+                setOnClickListener { openDownloaded() }
+            })
+            addView(Ui.row(this@MainActivity, "Downloaded songs' lyrics", Ui.text(this@MainActivity, "Open", 15f, muted = true)).apply {
+                Ui.press(this)
+                setOnClickListener { openDownloaded() }
             })
         })
         col.addView(Ui.section(this, "App") {
@@ -182,6 +182,10 @@ class MainActivity : Activity() {
             addView(Ui.row(this@MainActivity, "History", Ui.text(this@MainActivity, "Open", 15f, muted = true)).apply {
                 Ui.press(this)
                 setOnClickListener { startActivity(Intent(this@MainActivity, HistoryActivity::class.java)) }
+            })
+            addView(Ui.row(this@MainActivity, "Downloaded songs' lyrics", Ui.text(this@MainActivity, "Open", 15f, muted = true)).apply {
+                Ui.press(this)
+                setOnClickListener { openDownloaded() }
             })
         })
         col.addView(Ui.button(this, "Permissions") {
@@ -197,6 +201,7 @@ class MainActivity : Activity() {
             color2 = prefs.getInt("velvet2", VelvetColors.DEFAULT_2)
         }
         frame.addView(velvet, FrameLayout.LayoutParams(-1, -1))
+        GlassKit.velvetHost = velvet
         val th = Themes.themed(this)
         if (th != null) {
             frame.addView(ParticleView(this, th.particle, th.pColor).apply { ambient = true },
@@ -239,6 +244,16 @@ class MainActivity : Activity() {
         super.onResume()
         if (Themes.index(this) != appliedTheme) { recreate(); return }
         refreshValues()
+    }
+
+    override fun onDestroy() {
+        if (::velvet.isInitialized && GlassKit.velvetHost === velvet) GlassKit.velvetHost = null
+        super.onDestroy()
+    }
+
+    private fun openDownloaded() {
+        startActivity(Intent(this, LyricsManagerActivity::class.java)
+            .putExtra(LyricsManagerActivity.MODE, LyricsManagerActivity.MODE_DOWNLOADED))
     }
 
     private fun refreshValues() {

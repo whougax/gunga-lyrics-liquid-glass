@@ -41,6 +41,11 @@ object GlassKit {
     const val MODE_DOTS = 0f
     const val MODE_VELVET = 1f
 
+    // The velvet page background when it is on screen in the same window.
+    // Glass over it refracts the same animation at the exact same position,
+    // so the background stays behind the glass instead of playing inside it.
+    @Volatile var velvetHost: android.view.View? = null
+
     private fun newGlass(c: Context, dark: Boolean, radiusPx: Float, mode: Float, animate: Boolean): LiquidGlassView {
         return LiquidGlassView(c).apply {
             this.dark = dark
@@ -157,6 +162,29 @@ class LiquidGlassView(c: Context) : LinearLayout(c) {
             s.setFloatUniform("uSize", w, h)
             s.setFloatUniform("uRadius", r)
             s.setFloatUniform("uPress", pressAmount.coerceIn(0f, 1.2f))
+            // Only sample the page's velvet backdrop when it is in this window.
+            var ox = 0f; var oy = 0f; var sw = 1f; var sh = 1f; var velvet = 0f
+            val host = GlassKit.velvetHost
+            if (host != null && host.isAttachedToWindow && host.windowToken != null &&
+                host.windowToken === windowToken && host.width > 0 && host.height > 0) {
+                val a = IntArray(2)
+                val b = IntArray(2)
+                getLocationInWindow(a)
+                host.getLocationInWindow(b)
+                ox = (a[0] - b[0]).toFloat()
+                oy = (a[1] - b[1]).toFloat()
+                sw = host.width.toFloat()
+                sh = host.height.toFloat()
+                velvet = 1f
+            }
+            val c1 = VelvetColors.color1(context)
+            val c2 = VelvetColors.color2(context)
+            s.setFloatUniform("uOffset", ox, oy)
+            s.setFloatUniform("uScreen", sw, sh)
+            s.setFloatUniform("uPhase", if (velvet > 0.5f) VelvetClock.phase() else 0f)
+            s.setFloatUniform("uColA", Color.red(c1) / 255f, Color.green(c1) / 255f, Color.blue(c1) / 255f)
+            s.setFloatUniform("uColB", Color.red(c2) / 255f, Color.green(c2) / 255f, Color.blue(c2) / 255f)
+            s.setFloatUniform("uVelvet", velvet)
             paint.shader = s
             paint.alpha = 255
             canvas.drawRect(0f, 0f, w, h, paint)
@@ -182,7 +210,8 @@ class LiquidGlassView(c: Context) : LinearLayout(c) {
                 scaleY = sc
             }
         }
-        if (animate) {
+        val overVelvet = animate && velvetReady()
+        if (overVelvet) {
             invalidate()
             return
         }
@@ -191,6 +220,11 @@ class LiquidGlassView(c: Context) : LinearLayout(c) {
         } else {
             driver.stop()
         }
+    }
+
+    private fun velvetReady(): Boolean {
+        val h = GlassKit.velvetHost ?: return false
+        return h.isAttachedToWindow && h.windowToken != null && h.windowToken === windowToken && h.width > 0 && h.height > 0
     }
 
     private fun startPress() {
@@ -282,6 +316,25 @@ object GlassPainter {
             cv.restore()
         }
 
+        // 2b. Water-drop depth and reflection (rims only, no fill).
+        if (!lite) {
+            val cInset = 3.2f * dens
+            val cRad = (r - cInset).coerceAtLeast(0f)
+            p.shader = LinearGradient(0f, 0f, w, h,
+                intArrayOf(Color.argb(90, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(26, 0, 0, 0)),
+                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+            p.strokeWidth = 1.6f * dens
+            cv.drawRoundRect(cInset, cInset, w - cInset, h - cInset, cRad, cRad, p)
+            val glintR = 9f * dens
+            val gx = r * 0.55f
+            val gy = 5f * dens
+            p.style = Paint.Style.FILL
+            p.shader = RadialGradient(gx, gy, glintR,
+                intArrayOf(Color.argb(120, 255, 255, 255), Color.argb(0, 255, 255, 255)),
+                floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+            cv.drawCircle(gx, gy, glintR, p)
+        }
+
         // 3. Bright specular rim with a directional gradient.
         p.style = Paint.Style.STROKE
         p.strokeWidth = 1.3f * dens
@@ -355,6 +408,20 @@ class GlassSurfaceDrawable(
             intArrayOf(Color.argb(if (dk) 60 else 130, 255, 255, 255), Color.argb(0, 255, 255, 255)),
             null, Shader.TileMode.CLAMP)
         canvas.drawRoundRect(2.2f * dens, 2.2f * dens, w - 2.2f * dens, h - 2.2f * dens, r, r, paint)
+        // Inner refraction arc and water-drop glint.
+        paint.strokeWidth = 1.5f * dens
+        paint.shader = LinearGradient(0f, 0f, w, h,
+            intArrayOf(Color.argb(if (dk) 80 else 110, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(if (dk) 30 else 22, 0, 0, 0)),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(3.2f * dens, 3.2f * dens, w - 3.2f * dens, h - 3.2f * dens, (r - 3.2f * dens).coerceAtLeast(0f), (r - 3.2f * dens).coerceAtLeast(0f), paint)
+        paint.style = Paint.Style.FILL
+        val glintR = 8f * dens
+        val gx = minOf(r * 0.55f, w * 0.4f)
+        val gy = 5f * dens
+        paint.shader = RadialGradient(gx, gy, glintR,
+            intArrayOf(Color.argb(if (dk) 110 else 130, 255, 255, 255), Color.argb(0, 255, 255, 255)),
+            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawCircle(gx, gy, glintR, paint)
         paint.style = Paint.Style.FILL
         paint.shader = null
         canvas.restoreToCount(save)
