@@ -191,7 +191,7 @@ class LiquidGlassView(c: Context) : LinearLayout(c) {
             s.setFloatUniform("uOuterHeight", maxOf(16f, side / 5f))
             s.setFloatUniform("uOuterOpacity", 0.6f)
             s.setFloatUniform("uMaxLuma", if (dk) maxOf(0.35f, 0.6f * (1f - large)) else 0.94f)
-            val face = toneMatrix(
+            val face = GlassKit.toneMatrix(
                 if (dk) 1.125f else 1.03f,
                 if (dk) 0.125f else 0.4f,
                 if (dk) 1.3f else 1.2f,
