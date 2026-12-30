@@ -269,75 +269,48 @@ object GlassPainter {
         val save = cv.save()
         cv.clipPath(path)
 
-        // 1. Transparent glass: the live velvet background behind shows through.
-        //    A soft moving colour veil reacts to the backdrop instead of hiding it.
-        val m = maxOf(w, h)
-        for (i in 0 until 2) {
-            val fi = i.toFloat()
-            val cx = w * (0.5f + 0.34f * sin(phase + fi * 2.1f + 0.4f))
-            val cy = h * (0.5f + 0.34f * cos(phase + fi * 1.7f))
-            val rad = m * (0.62f + 0.08f * sin(phase + fi))
-            val cc = if (i % 2 == 0) col1 else col2
-            p.shader = RadialGradient(cx, cy, rad,
-                intArrayOf(withA(cc, 30), withA(cc, 0)), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
-            cv.drawRect(0f, 0f, w, h, p)
-        }
+        // Clear glass on Canvas tiers: no fill and no sheen. Only the rims draw,
+        // so the live background behind stays fully visible (like the reference).
         p.shader = null
 
-        // 2. Light adaptive tint: clear glass, slightly frosted in light mode.
-        p.color = if (dark) Color.argb(14, 255, 255, 255) else Color.argb(36, 248, 249, 255)
-        cv.drawRect(0f, 0f, w, h, p)
-
-        // 3. Top sheen.
-        p.shader = LinearGradient(0f, 0f, 0f, h * 0.72f,
-            intArrayOf(Color.argb(if (dark) 58 else 130, 255, 255, 255), Color.argb(0, 255, 255, 255)),
-            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
-        cv.drawRect(0f, 0f, w, h, p)
-        p.shader = null
-
-        // 4. Inner bevel light (top-left) and inner shadow (bottom-right).
-        val band = 7f * dens
-        p.shader = LinearGradient(0f, 0f, w, h,
-            intArrayOf(Color.argb(110, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(70, 0, 0, 0)),
-            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        // 1. Soft dark inner edge on the shadow side (bottom-right).
+        val band = 3.5f * dens
         p.style = Paint.Style.STROKE
         p.strokeWidth = band
-        cv.drawRoundRect(0f, 0f, w, h, r, r, p)
-        p.strokeWidth = 1.2f * dens
-        p.color = Color.argb(if (dark) 26 else 20, 0, 0, 0)
-        cv.drawRoundRect(2.2f * dens, 2.2f * dens, w - 2.2f * dens, h - 2.2f * dens, r, r, p)
+        p.shader = LinearGradient(w, h, 0f, 0f,
+            intArrayOf(Color.argb(if (dark) 120 else 70, 0, 0, 0), Color.argb(0, 0, 0, 0)),
+            floatArrayOf(0f, 0.6f), Shader.TileMode.CLAMP)
+        cv.drawRoundRect(band * 0.5f, band * 0.5f, w - band * 0.5f, h - band * 0.5f, r, r, p)
 
-        // 5. Chromatic fringe just inside the rim (red left, blue right).
+        // 2. Chromatic fringe at the rim: warm top-left, cool bottom-right.
         if (!lite) {
-            val inset = 2.4f * dens
-            p.strokeWidth = 1.1f * dens
+            val inset = 1.6f * dens
             p.shader = null
-            p.color = Color.argb(46, 255, 70, 90)
-            cv.save(); cv.translate(-0.8f * dens, 0f)
+            p.strokeWidth = 1.1f * dens
+            p.color = Color.argb(72, 255, 150, 40)
             cv.drawRoundRect(inset, inset, w - inset, h - inset, r, r, p)
-            cv.restore()
-            p.color = Color.argb(46, 80, 140, 255)
-            cv.save(); cv.translate(0.8f * dens, 0f)
+            p.color = Color.argb(72, 70, 130, 255)
+            cv.save(); cv.translate(1.4f * dens, 1.4f * dens)
             cv.drawRoundRect(inset, inset, w - inset, h - inset, r, r, p)
             cv.restore()
         }
 
-        // 6. Specular rim with directional gradient.
+        // 3. Bright specular rim with a directional gradient.
         p.style = Paint.Style.STROKE
-        p.strokeWidth = 1.35f * dens
-        val inset = 0.8f * dens
+        p.strokeWidth = 1.3f * dens
+        val inset = 0.7f * dens
         p.shader = LinearGradient(0f, 0f, w, h,
-            intArrayOf(Color.argb(if (dark) 190 else 235, 255, 255, 255),
-                Color.argb(if (dark) 46 else 70, 255, 255, 255),
-                Color.argb(if (dark) 96 else 140, 255, 255, 255)),
+            intArrayOf(Color.argb(if (dark) 230 else 245, 255, 255, 255),
+                Color.argb(if (dark) 60 else 90, 255, 255, 255),
+                Color.argb(if (dark) 150 else 190, 255, 255, 255)),
             floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP)
         cv.drawRoundRect(inset, inset, w - inset, h - inset, r, r, p)
         p.shader = null
         p.style = Paint.Style.FILL
 
-        // 7. Press light.
+        // 4. Press light.
         if (press > 0.01f) {
-            p.color = Color.argb((26 * press).toInt().coerceIn(0, 255), 255, 255, 255)
+            p.color = Color.argb((24 * press).toInt().coerceIn(0, 255), 255, 255, 255)
             cv.drawRect(0f, 0f, w, h, p)
         }
 
@@ -378,22 +351,8 @@ class GlassSurfaceDrawable(
         path.addRoundRect(rect, r, r, Path.Direction.CW)
         canvas.clipPath(path)
 
-        val a = when {
-            dk && prominent -> 34
-            dk -> 20
-            prominent -> 68
-            else -> 44
-        }
+        // Fully transparent body: no fill and no sheen, only the glass rims.
         paint.shader = null
-        paint.color = if (dk) Color.argb(a, 20, 20, 26) else Color.argb(a, 250, 250, 254)
-        canvas.drawRect(0f, 0f, w, h, paint)
-
-        paint.shader = LinearGradient(0f, 0f, 0f, h,
-            intArrayOf(Color.argb(if (dk) 50 else 130, 255, 255, 255),
-                Color.argb(0, 255, 255, 255),
-                Color.argb(if (dk) 10 else 18, 255, 255, 255)),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, w, h, paint)
 
         paint.style = Paint.Style.STROKE
         val inset = 0.8f * dens

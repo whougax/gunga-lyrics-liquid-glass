@@ -484,12 +484,8 @@ class LyricsService : NotificationListenerService() {
         val r = dp(22).toFloat()
         val tint = GradientDrawable().apply {
             cornerRadius = r
-            setColor(if (dark) Color.argb(28, 18, 18, 18) else Color.argb(36, 250, 250, 250))
+            setColor(if (dark) Color.argb(10, 18, 18, 18) else Color.argb(14, 250, 250, 250))
         }
-        val sheen = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.argb(if (dark) 70 else 90, 255, 255, 255), Color.TRANSPARENT)
-        ).apply { cornerRadius = r }
         val rim = GradientDrawable().apply {
             cornerRadius = r
             setColor(Color.TRANSPARENT)
@@ -503,7 +499,7 @@ class LyricsService : NotificationListenerService() {
             setStroke(dp(1), Color.argb(if (dark) 70 else 140, 255, 255, 255))
         }
         return android.graphics.drawable.LayerDrawable(
-            arrayOf<android.graphics.drawable.Drawable>(tint, sheen, highlight, rim)
+            arrayOf<android.graphics.drawable.Drawable>(tint, highlight, rim)
         )
     }
 
@@ -523,8 +519,8 @@ class LyricsService : NotificationListenerService() {
 
     private fun pillBg() = GradientDrawable().apply {
         cornerRadius = dp(18).toFloat()
-        setColor(Color.argb(30, 0, 0, 0))
-        setStroke(dp(1), Color.argb(60, 255, 255, 255))
+        setColor(Color.argb(8, 0, 0, 0))
+        setStroke(dp(1), Color.argb(110, 255, 255, 255))
     }
 
     // Card background for the chosen card style.
@@ -583,19 +579,15 @@ class LyricsService : NotificationListenerService() {
         val r = dp(26).toFloat()
         val tint = GradientDrawable().apply {
             cornerRadius = r
-            setColor(Color.argb(30, 10, 10, 16))
+            setColor(Color.argb(8, 10, 10, 16))
         }
-        val sheen = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.argb(46, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(12, 255, 255, 255))
-        ).apply { cornerRadius = r }
         val rim = GradientDrawable().apply {
             cornerRadius = r
             setColor(Color.TRANSPARENT)
-            setStroke(dp(1), Color.argb(120, 255, 255, 255))
+            setStroke(dp(1), Color.argb(130, 255, 255, 255))
         }
         return android.graphics.drawable.LayerDrawable(
-            arrayOf<android.graphics.drawable.Drawable>(tint, sheen, rim)
+            arrayOf<android.graphics.drawable.Drawable>(tint, rim)
         )
     }
 

@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.lyricsoverlay"
         minSdk = 26
         targetSdk = 34
-        versionCode = 47
-        versionName = "5.1"
+        versionCode = 48
+        versionName = "5.2"
     }
 
     // Release signing is enabled only when valid credentials are supplied as

@@ -226,7 +226,9 @@ half4 main(float2 coord) {
     float edgeW = max(min(uSize.x, uSize.y) * 0.34, 16.0);
     float t = clamp(inside / edgeW, 0.0, 1.0);
     float bev = 1.0 - sqrt(max(1.0 - (1.0 - t) * (1.0 - t), 0.0));
-    float bendAmt = bev * edgeW * 0.55;
+    // Stronger refraction at the rim, clear in the middle: the backdrop bends
+    // like real glass instead of looking flat.
+    float bendAmt = bev * edgeW * 0.85;
     vec2 distorted = coord - n * bendAmt;
     vec3 col;
     if (uQuality < 0.75) {
@@ -240,7 +242,7 @@ half4 main(float2 coord) {
         vec3 c4 = sampleAt(distorted + vec2(-o.x, -o.y));
         col = (c0 + c1 + c2 + c3 + c4) / 6.0;
         if (bev > 0.025) {
-            float disp = bev * 2.4;
+            float disp = bev * 3.0;
             vec3 cr = sampleAt(coord - n * (bendAmt + disp));
             vec3 cb = sampleAt(coord - n * (bendAmt - disp));
             col.r = mix(col.r, cr.r, 0.65);
@@ -248,24 +250,26 @@ half4 main(float2 coord) {
         }
     }
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
-    col = max(mix(vec3(lum, lum, lum), col, 1.18), vec3(0.0, 0.0, 0.0));
+    // Keep the backdrop colours: no wash-out towards grey, only a small boost.
+    col = max(mix(vec3(lum, lum, lum), col, 1.12), vec3(0.0, 0.0, 0.0));
+    // Clear glass: no fill. Only a very thin tint keeps contrast in light mode.
+    float clearAmt = mix(0.025, 0.012, uDark);
     vec3 tintCol = mix(vec3(0.97, 0.97, 0.97), vec3(0.075, 0.075, 0.075), uDark);
-    float lumFactor = smoothstep(0.12, 0.82, lum);
-    // Very light tint keeps the glass clear and the backdrop visible.
-    col = mix(col, tintCol, mix(0.09, 0.04, lumFactor));
+    col = mix(col, tintCol, clearAmt);
     float facing = clamp(0.5 + 0.5 * (-n.x * 0.55 - n.y * 0.75), 0.0, 1.0);
-    float edgeBand = exp(-inside / 10.0);
-    col += vec3(0.90, 0.95, 1.0) * edgeBand * pow(facing, 2.2) * 0.34;
-    col *= 1.0 - edgeBand * pow(1.0 - facing, 2.0) * 0.30;
-    float fringe = smoothstep(4.5, 1.0, inside) * smoothstep(0.0, 1.0, inside);
-    col.r += 0.055 * fringe * clamp(0.5 - n.x * 0.5, 0.0, 1.0);
-    col.b += 0.055 * fringe * clamp(0.5 + n.x * 0.5, 0.0, 1.0);
-    float rim = smoothstep(2.4, 0.5, inside) * smoothstep(-0.6, 0.6, inside);
-    col += vec3(1.0, 1.0, 1.0) * rim * (0.16 + 0.38 * pow(facing, 1.6));
-    float sheen = smoothstep(0.72, 0.0, coord.y / max(uSize.y, 1.0)) * 0.085;
-    col += vec3(sheen, sheen, sheen);
-    col *= mix(0.76, 1.0, smoothstep(0.0, 4.0, inside));
-    col += vec3(0.09 * uPress, 0.09 * uPress, 0.09 * uPress);
+    // Thin bright rim on the lit side, soft dark inner edge on the opposite side.
+    float edgeBand = exp(-inside / 3.2);
+    col += vec3(0.95, 0.97, 1.0) * edgeBand * pow(facing, 2.0) * 0.55;
+    col *= 1.0 - edgeBand * pow(1.0 - facing, 2.0) * 0.42;
+    // Chromatic fringe right at the rim (orange/blue as in the reference).
+    float fringe = smoothstep(3.5, 0.8, inside);
+    col.r += 0.11 * fringe * pow(facing, 1.5);
+    col.g += 0.04 * fringe * pow(facing, 1.5);
+    col.b += 0.11 * fringe * pow(1.0 - facing, 1.5);
+    float rim = smoothstep(1.8, 0.4, inside) * smoothstep(-0.5, 0.5, inside);
+    col += vec3(1.0, 1.0, 1.0) * rim * (0.22 + 0.45 * pow(facing, 1.6));
+    // No top sheen: it fogs the glass. Only press feedback adds a soft glow.
+    col += vec3(0.10 * uPress, 0.10 * uPress, 0.10 * uPress);
     float alpha = smoothstep(0.75, -0.75, dist);
     vec3 outc = clamp(col, vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0));
     return half4(outc * alpha, alpha);
